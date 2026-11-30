@@ -75,7 +75,9 @@ for name in sys.argv[2:] or GENS:
     expected = ["out %0*x" % (w // 4, v) for v in outs] + [
         fmt("jump", jump(st, 2**je)), fmt("long_jump", jump(st, 2**le)),
         fmt("jump_ce_3_70", jump(st, 3 << 70)), fmt("jump_ce_12345_0", jump(st, 12345)),
-        fmt("jump_n", jump(st, n))]
+        fmt("jump_n", jump(st, n)),
+        fmt("jump_ce_0_7", jump(st, 0)), fmt("jump_ce_max_3", jump(st, (2**64 - 1) << 3)),
+        fmt("jump_n_0", jump(st, 0))]
     got = open(f"{sys.argv[1]}/{name}.out").read().split("\n")[:len(expected)]
     ok = got == expected
     allok &= ok and prime

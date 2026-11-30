@@ -19,6 +19,11 @@ on 32-bit platforms); the code of the branch
 [`main`](https://github.com/vigna/MWCPRNG/tree/main) needs a C compiler
 supporting 128-bit integers (`__uint128_t`).
 
+Since 30 November 2026, the jump functions of the generators use Montgomery
+multiplication, following a suggestion of Rory Mitchell (see
+[`prngs/README.md`](prngs/README.md)): previous versions used shift-and-add
+multiplication. The results of the jump functions are unchanged.
+
 The databases of candidate multipliers are available at
 <https://vigna.di.unimi.it/MWC.tar.zst>. (The size of the zstd file is
 approximately 1.8 gigabytes; the uncompressed data is approximately 7

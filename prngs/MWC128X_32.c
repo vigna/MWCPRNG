@@ -74,7 +74,11 @@ uint32_t next(void) {
    b = 2^32, stored in two 64-bit words: since each call to next()
    multiplies it modulo m by A = b^-1 mod m = MWC_A3 * b^2 (as
    MWC_A3 * b^3 = m + 1), jumping ahead by n steps multiplies it by
-   A^n mod m. */
+   A^n mod m.
+
+   Multiplications modulo m use Montgomery's method: mp_montmul() computes
+   the product divided by b^4 = 2^128 modulo m, so the multipliers are in
+   Montgomery form, that is, multiplied by 2^128 modulo m. */
 
 #define MP_SIZE 3
 #include "mp.c"
@@ -83,7 +87,7 @@ static uint64_t mod[MP_SIZE] = { 0xffffffffffffffff, (uint64_t)(MWC_A3 - 1) << 3
 
 static void jumpmul(const uint64_t * const r) {
 	uint64_t state[MP_SIZE] = { (uint64_t)y << 32 | x, (uint64_t)c << 32 | z };
-	mp_mul(state, r, mod);
+	mp_montmul(state, r, mod);
 	x = (uint32_t)state[0];
 	y = (uint32_t)(state[0] >> 32);
 	z = (uint32_t)state[1];
@@ -109,7 +113,7 @@ static void jumpmul(const uint64_t * const r) {
 */
 
 void jump(void) {
-	static uint64_t jump[MP_SIZE] = { 0x3df51ad941ad5cca, 0xe67750f4f6c4e62f };
+	static uint64_t jump[MP_SIZE] = { 0xe72fa95f912133cf, 0x242dd9ee76e63893 };   // r in Montgomery form
 	jumpmul(jump);
 }
 
@@ -133,7 +137,7 @@ void jump(void) {
 */
 
 void long_jump(void) {
-	static uint64_t long_jump[MP_SIZE] = { 0x8cfada360d80d5a5, 0xfef31f136713bbb4 };
+	static uint64_t long_jump[MP_SIZE] = { 0x760247d7cf2e51f9, 0x2ff311e54841167a };   // r in Montgomery form
 	jumpmul(long_jump);
 }
 
@@ -141,7 +145,7 @@ void long_jump(void) {
 /* The following arbitrary-jump functions compute A^n mod m by modular
    exponentiation. */
 
-static uint64_t base[MP_SIZE] = { 0, MWC_A3 };   // A = b^-1 mod m = MWC_A3 * b^2 = MWC_A3 * 2^64
+static uint64_t base[MP_SIZE] = { 0, (uint64_t)1 << 32 };   // A in Montgomery form: A * b^4 mod m = b^3
 
 /* This is the arbitrary-jump function for the generator expressed as c * 2^e.
    It is equivalent to c * 2^e calls to next(); for example, jump_ce(1, 64) is
@@ -166,8 +170,8 @@ static uint64_t base[MP_SIZE] = { 0, MWC_A3 };   // A = b^-1 mod m = MWC_A3 * b^
 
 void jump_ce(uint64_t c, uint32_t e) {
 	uint64_t r[MP_SIZE];
-	mp_powmod(r, base, c, mod);
-	while (e--) mp_mul(r, r, mod);   // r = (base^c)^(2^e) = base^(c * 2^e) mod m
+	mp_montpow(r, base, &c, 1, mod);
+	while (e--) mp_montmul(r, r, mod);   // r = (base^c)^(2^e) = base^(c * 2^e) mod m
 	jumpmul(r);
 }
 
@@ -193,6 +197,6 @@ void jump_ce(uint64_t c, uint32_t e) {
 
 void jump_n(const uint64_t jump[MP_SIZE - 1]) {
 	uint64_t r[MP_SIZE];
-	mp_powmod_arr(r, base, jump, MP_SIZE - 1, mod);
+	mp_montpow(r, base, jump, MP_SIZE - 1, mod);
 	jumpmul(r);
 }

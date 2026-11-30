@@ -33,8 +33,14 @@ state.
 Besides `jump()` and `long_jump()`, every generator provides `jump_ce(c, e)`,
 which is equivalent to *c* · 2ᵉ calls to `next()`, and `jump_n()`, which
 jumps ahead by an arbitrary number of steps. The jump functions use the
-minimal multiprecision library `mp.c`, except for those of `MWC64X_32.c`,
-whose modulus fits in 64 bits, which use 64-bit modular arithmetic instead.
+minimal multiprecision library `mp.c`, which needs only 64-bit arithmetic.
+
+Since 30 November 2026, the jump functions use Montgomery multiplication:
+the code was inspired by the CUDA implementation of these generators in
+[NVIDIA's CCCL](https://github.com/NVIDIA/cccl), for which Rory Mitchell
+suggested the method. Previous versions used shift-and-add multiplication
+and kept the jump multipliers in ordinary form, whereas now they are in
+Montgomery form. The results of the jump functions are unchanged.
 
 The step of the generators with 64-bit digits needs the 128-bit result of
 *a* *x* + *c*, which they compute with the function `mul_add()` of
