@@ -34,8 +34,15 @@ state.
 Besides `jump()` and `long_jump()`, every generator provides `jump_ce(c, e)`,
 which is equivalent to *c* · 2ᵉ calls to `next()`, and `jump_n()`, which
 jumps ahead by an arbitrary number of steps. The jump functions use the
-minimal multiprecision library `mp.c`, except for those of `MWC64X_32.c`,
-whose modulus fits in 64 bits, which use 128-bit arithmetic instead.
+minimal multiprecision library `mp.c`, which needs only 64-bit arithmetic.
+
+Since 30 November 2026, the jump functions use Montgomery multiplication:
+the code was inspired by the CUDA implementation of these generators in
+[NVIDIA's CCCL](https://github.com/NVIDIA/cccl), for which Rory Mitchell
+suggested the method. Previous versions used shift-and-add multiplication
+(128-bit arithmetic in `MWC64X_32.c`) and kept the jump multipliers in
+ordinary form, whereas now they are in Montgomery form. The results of the
+jump functions are unchanged.
 
 To seed a generator, fill the whole state, carry included, with the output
 of a SplitMix generator, mapping the carry into the allowed range by

@@ -88,13 +88,32 @@ uint64_t next(void) {
    A = b^-1 mod m, jumping ahead by n steps multiplies h by A^n mod m. The
    state is then recovered as x = GMWC_A0INV * h mod b, where
    GMWC_A0INV = (-GMWC_MINUSA0)^-1 mod b, and
-   c = (h + GMWC_MINUSA0 * x) / b. */
+   c = (h + GMWC_MINUSA0 * x) / b.
+
+   Multiplications modulo m use Montgomery's method: mp_montmul() computes
+   the product divided by b^2 = 2^128 modulo m, so the multipliers are in
+   Montgomery form, that is, multiplied by 2^128 modulo m. */
 
 #define MP_SIZE 3
 #include "mp.c"
 
 static uint64_t mod[MP_SIZE] = { GMWC_MINUSA0, GMWC_A1 };
-static __uint128_t mod128 = ((__uint128_t)GMWC_A1 << 64) + GMWC_MINUSA0;
+static uint64_t minusa0[MP_SIZE] = { GMWC_MINUSA0 };
+
+// Multiplies the state integer h by r modulo m
+static void jumpmul(const uint64_t * const r) {
+	uint64_t state[MP_SIZE] = { 0, c };
+	uint64_t t[MP_SIZE] = { x };
+	mp_mul(t, minusa0);
+	mp_sub(state, t, mod);   // h = c * b - GMWC_MINUSA0 * x mod m
+	mp_montmul(state, r, mod);
+	x = GMWC_A0INV * state[0];
+	t[0] = x;
+	t[1] = t[2] = 0;
+	mp_mul(t, minusa0);
+	mp_add(state, t, NULL);
+	c = state[1];   // (h + GMWC_MINUSA0 * x) / b
+}
 
 
 /* This is the jump function for the generator. It is equivalent
@@ -112,14 +131,8 @@ static __uint128_t mod128 = ((__uint128_t)GMWC_A1 << 64) + GMWC_MINUSA0;
 */
 
 void jump(void) {
-	static uint64_t jump[MP_SIZE] = { 0x3d3454cf128d6951, 0x60e680f9fb32a4e5 };
-	const __uint128_t cc = (__uint128_t)c << 64;
-	const __uint128_t xx = GMWC_MINUSA0 * (__uint128_t)x;
-	const __uint128_t s = cc >= xx ? cc - xx : (mod128 - xx) + cc;
-	uint64_t state[MP_SIZE] = { (uint64_t)s, (uint64_t)(s >> 64) };
-	mp_mul(state, jump, mod);
-	x = GMWC_A0INV * state[0];
-	c = ((((__uint128_t)state[1] << 64) + state[0]) + GMWC_MINUSA0 * (__uint128_t)x) >> 64;
+	static uint64_t jump[MP_SIZE] = { 0x46eb85e681915a22, 0xa5e86ed6fd384c6b };   // r in Montgomery form
+	jumpmul(jump);
 }
 
 
@@ -139,31 +152,15 @@ void jump(void) {
 */
 
 void long_jump(void) {
-	static uint64_t long_jump[MP_SIZE] = { 0x3d469e7c688d3f2f, 0xefbb70ae908b3b0e };
-	const __uint128_t cc = (__uint128_t)c << 64;
-	const __uint128_t xx = GMWC_MINUSA0 * (__uint128_t)x;
-	const __uint128_t s = cc >= xx ? cc - xx : (mod128 - xx) + cc;
-	uint64_t state[MP_SIZE] = { (uint64_t)s, (uint64_t)(s >> 64) };
-	mp_mul(state, long_jump, mod);
-	x = GMWC_A0INV * state[0];
-	c = ((((__uint128_t)state[1] << 64) + state[0]) + (__uint128_t)GMWC_MINUSA0 * x) >> 64;
+	static uint64_t long_jump[MP_SIZE] = { 0x721dfe183402bcb2, 0x3eebc48e2cfc3010 };   // r in Montgomery form
+	jumpmul(long_jump);
 }
 
 
 /* The following arbitrary-jump functions compute A^n mod m by modular
-   exponentiation. Since m has no special form, A is given explicitly. */
+   exponentiation. */
 
-static uint64_t base[MP_SIZE] = { 0x02da9505fade3656, 0x830f0c9c3dd132cf };   // A = b^-1 mod m
-
-static void jumpmul(const uint64_t * const r) {
-	const __uint128_t cc = (__uint128_t)c << 64;
-	const __uint128_t xx = GMWC_MINUSA0 * (__uint128_t)x;
-	const __uint128_t s = cc >= xx ? cc - xx : (mod128 - xx) + cc;
-	uint64_t state[MP_SIZE] = { (uint64_t)s, (uint64_t)(s >> 64) };
-	mp_mul(state, r, mod);
-	x = GMWC_A0INV * state[0];
-	c = ((((__uint128_t)state[1] << 64) + state[0]) + GMWC_MINUSA0 * (__uint128_t)x) >> 64;
-}
+static uint64_t base[MP_SIZE] = { 0, 1 };   // A in Montgomery form: A * b^2 mod m = b
 
 /* This is the arbitrary-jump function for the generator expressed as c * 2^e.
    It is equivalent to c * 2^e calls to next(); for example, jump_ce(1, 64) is
@@ -185,8 +182,8 @@ static void jumpmul(const uint64_t * const r) {
 
 void jump_ce(uint64_t c, uint32_t e) {
 	uint64_t r[MP_SIZE];
-	mp_powmod(r, base, c, mod);
-	while (e--) mp_mul(r, r, mod);   // r = (base^c)^(2^e) = base^(c * 2^e) mod m
+	mp_montpow(r, base, &c, 1, mod);
+	while (e--) mp_montmul(r, r, mod);   // r = (base^c)^(2^e) = base^(c * 2^e) mod m
 	jumpmul(r);
 }
 
@@ -209,6 +206,6 @@ void jump_ce(uint64_t c, uint32_t e) {
 
 void jump_n(const uint64_t jump[MP_SIZE - 1]) {
 	uint64_t r[MP_SIZE];
-	mp_powmod_arr(r, base, jump, MP_SIZE - 1, mod);
+	mp_montpow(r, base, jump, MP_SIZE - 1, mod);
 	jumpmul(r);
 }

@@ -18,6 +18,11 @@ independent Python model. The branch
 version of the code that needs no 128-bit integer type, and thus compiles
 everywhere (e.g., with MSVC, or on 32-bit platforms).
 
+Since 30 November 2026, the jump functions of the generators use Montgomery
+multiplication, following a suggestion of Rory Mitchell (see
+[`prngs/README.md`](prngs/README.md)): previous versions used shift-and-add
+multiplication. The results of the jump functions are unchanged.
+
 The databases of candidate multipliers are available at
 <https://vigna.di.unimi.it/MWC.tar.zst>. (The size of the zstd file is
 approximately 1.8 gigabytes; the uncompressed data is approximately 7

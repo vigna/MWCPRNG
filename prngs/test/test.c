@@ -48,10 +48,18 @@ int main(void) {
 	seed(); long_jump(); PRINT("long_jump");
 	seed(); jump_ce(3, 70); PRINT("jump_ce_3_70");
 	seed(); jump_ce(12345, 0); PRINT("jump_ce_12345_0");
-#ifdef MP_SIZE
+#if MP_SIZE > 2
 	seed(); { uint64_t n[MP_SIZE - 1] = { 0x9e3779b97f4a7c15, 0x0123456789abcdef }; jump_n(n); } PRINT("jump_n");
 #else
 	seed(); jump_n(0x9e3779b97f4a7c15); PRINT("jump_n");
+#endif
+	/* Edge cases: jumps by zero steps, and a multiplier with all bits set. */
+	seed(); jump_ce(0, 7); PRINT("jump_ce_0_7");
+	seed(); jump_ce(0xffffffffffffffff, 3); PRINT("jump_ce_max_3");
+#if MP_SIZE > 2
+	seed(); { uint64_t n[MP_SIZE - 1] = { 0 }; jump_n(n); } PRINT("jump_n_0");
+#else
+	seed(); jump_n(0); PRINT("jump_n_0");
 #endif
 	/* Internal consistency: jump_ce(1, 16) == 2^16 calls to next(). */
 	seed(); jump_ce(1, 16); SAVE(s);

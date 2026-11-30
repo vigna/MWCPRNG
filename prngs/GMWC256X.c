@@ -93,7 +93,11 @@ uint64_t next(void) {
    jumping ahead by n steps multiplies h by A^n mod m. The state is then
    recovered as x + y * b + z * b^2 = rec * h mod b^3, where
    rec = (-GMWC_MINUSA0)^-1 mod b^3, and
-   c = (h + GMWC_MINUSA0 * (x + y * b + z * b^2)) / b^3. */
+   c = (h + GMWC_MINUSA0 * (x + y * b + z * b^2)) / b^3.
+
+   Multiplications modulo m use Montgomery's method: mp_montmul() computes
+   the product divided by b^4 = 2^256 modulo m, so the multipliers are in
+   Montgomery form, that is, multiplied by 2^256 modulo m. */
 
 #define MP_SIZE 5
 #include "mp.c"
@@ -124,21 +128,21 @@ static uint64_t rec[MP_SIZE] = { 0xac8f71df86d6542d, 0x1d6eb5a8e2770044, 0xab086
 */
 
 void jump(void) {
-	static uint64_t jump[MP_SIZE] = { 0xdb4a76eba65a977c, 0x97a4e5a3d3c9847b, 0x4f38f128595669a7, 0xf5b5310ac371f0da };
+	static uint64_t jump[MP_SIZE] = { 0x8093786aa0f89891, 0xe16932f3e732f843, 0x06ebca90048257b9, 0x157d3ef63fec31f9 };   // r in Montgomery form
 
 	uint64_t state[MP_SIZE] = { 0, 0, 0, c };
 	uint64_t xyz[MP_SIZE] = { x, y, z };
-	mp_mul(xyz, minusa0, NULL);
+	mp_mul(xyz, minusa0);
 	mp_sub(state, xyz, mod);
-	mp_mul(state, jump, mod);
+	mp_montmul(state, jump, mod);
 	memcpy(xyz, state, sizeof xyz);
-	mp_mul(xyz, rec, NULL);
+	mp_mul(xyz, rec);
 
 	x = xyz[0];
 	y = xyz[1];
 	z = xyz[2];
 	xyz[3] = xyz[4] = 0;
-	mp_mul(xyz, minusa0, NULL);
+	mp_mul(xyz, minusa0);
 	mp_add(state, xyz, NULL);
 	c = state[3];
 }
@@ -165,45 +169,45 @@ void jump(void) {
 */
 
 void long_jump(void) {
-	static uint64_t long_jump[MP_SIZE] = { 0xbe888462fd857d89, 0x1456221459220092, 0xcc2b1b529d010654, 0x9451fc15e8072ae4 };
+	static uint64_t long_jump[MP_SIZE] = { 0xe387c07077c79c5a, 0xf9297accbeb15c16, 0x7aa48d6d258b1aaf, 0x3bfd8ef44b289194 };   // r in Montgomery form
 
 	uint64_t state[MP_SIZE] = { 0, 0, 0, c };
 	uint64_t xyz[MP_SIZE] = { x, y, z };
-	mp_mul(xyz, minusa0, NULL);
+	mp_mul(xyz, minusa0);
 	mp_sub(state, xyz, mod);
-	mp_mul(state, long_jump, mod);
+	mp_montmul(state, long_jump, mod);
 	memcpy(xyz, state, sizeof xyz);
-	mp_mul(xyz, rec, NULL);
+	mp_mul(xyz, rec);
 
 	x = xyz[0];
 	y = xyz[1];
 	z = xyz[2];
 	xyz[3] = xyz[4] = 0;
-	mp_mul(xyz, minusa0, NULL);
+	mp_mul(xyz, minusa0);
 	mp_add(state, xyz, NULL);
 	c = state[3];
 }
 
 
 /* The following arbitrary-jump functions compute A^n mod m by modular
-   exponentiation. Since m has no special form, A is given explicitly. */
+   exponentiation. */
 
-static uint64_t base[MP_SIZE] = { 0x0023a093509657d4, 0, 0x38472a068a14644e, 0xac330795a8035308 };   // A = b^-1 mod m
+static uint64_t base[MP_SIZE] = { 0, 0, 0, 1 };   // A in Montgomery form: A * b^4 mod m = b^3
 
 static void jumpmul(const uint64_t * const r) {
 	uint64_t state[MP_SIZE] = { 0, 0, 0, c };
 	uint64_t xyz[MP_SIZE] = { x, y, z };
-	mp_mul(xyz, minusa0, NULL);
+	mp_mul(xyz, minusa0);
 	mp_sub(state, xyz, mod);
-	mp_mul(state, r, mod);
+	mp_montmul(state, r, mod);
 	memcpy(xyz, state, sizeof xyz);
-	mp_mul(xyz, rec, NULL);
+	mp_mul(xyz, rec);
 
 	x = xyz[0];
 	y = xyz[1];
 	z = xyz[2];
 	xyz[3] = xyz[4] = 0;
-	mp_mul(xyz, minusa0, NULL);
+	mp_mul(xyz, minusa0);
 	mp_add(state, xyz, NULL);
 	c = state[3];
 }
@@ -233,8 +237,8 @@ static void jumpmul(const uint64_t * const r) {
 
 void jump_ce(uint64_t c, uint32_t e) {
 	uint64_t r[MP_SIZE];
-	mp_powmod(r, base, c, mod);
-	while (e--) mp_mul(r, r, mod);   // r = (base^c)^(2^e) = base^(c * 2^e) mod m
+	mp_montpow(r, base, &c, 1, mod);
+	while (e--) mp_montmul(r, r, mod);   // r = (base^c)^(2^e) = base^(c * 2^e) mod m
 	jumpmul(r);
 }
 
@@ -262,6 +266,6 @@ void jump_ce(uint64_t c, uint32_t e) {
 
 void jump_n(const uint64_t jump[MP_SIZE - 1]) {
 	uint64_t r[MP_SIZE];
-	mp_powmod_arr(r, base, jump, MP_SIZE - 1, mod);
+	mp_montpow(r, base, jump, MP_SIZE - 1, mod);
 	jumpmul(r);
 }

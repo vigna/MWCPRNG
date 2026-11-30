@@ -81,7 +81,11 @@ uint64_t next(void) {
    read the state as the integer x + c * b, where b = 2^64: since each call
    to next() multiplies it modulo m by A = b^-1 mod m = MWC_A1 (as
    MWC_A1 * b = m + 1), jumping ahead by n steps multiplies it by
-   A^n mod m. */
+   A^n mod m.
+
+   Multiplications modulo m use Montgomery's method: mp_montmul() computes
+   the product divided by b^2 = 2^128 modulo m, so the multipliers are in
+   Montgomery form, that is, multiplied by 2^128 modulo m. */
 
 #define MP_SIZE 3
 #include "mp.c"
@@ -104,9 +108,9 @@ static uint64_t mod[MP_SIZE] = { 0xffffffffffffffff, MWC_A1 - 1 };
 */
 
 void jump(void) {
-	static uint64_t jump[MP_SIZE] = { 0xe059ea8b904c9106, 0xfcf4edde2b624961 };
+	static uint64_t jump[MP_SIZE] = { 0x44facfc8caddc924, 0xcdf1b6e3ccda829b };   // r in Montgomery form
 	uint64_t state[MP_SIZE] = { x, c };
-	mp_mul(state, jump, mod);
+	mp_montmul(state, jump, mod);
 	x = state[0];
 	c = state[1];
 }
@@ -128,9 +132,9 @@ void jump(void) {
 */
 
 void long_jump(void) {
-	static uint64_t long_jump[MP_SIZE] = { 0x989e457a74d91207, 0x4fc2c97ce5369e74 };
+	static uint64_t long_jump[MP_SIZE] = { 0xa33a3784e2fd7f42, 0x2f47ebb2db3226eb };   // r in Montgomery form
 	uint64_t state[MP_SIZE] = { x, c };
-	mp_mul(state, long_jump, mod);
+	mp_montmul(state, long_jump, mod);
 	x = state[0];
 	c = state[1];
 }
@@ -139,11 +143,11 @@ void long_jump(void) {
 /* The following arbitrary-jump functions compute A^n mod m by modular
    exponentiation. */
 
-static uint64_t base[MP_SIZE] = { MWC_A1 };   // A = b^-1 mod m = MWC_A1
+static uint64_t base[MP_SIZE] = { 0, 1 };   // A in Montgomery form: A * b^2 mod m = b
 
 static void jumpmul(const uint64_t * const r) {
 	uint64_t state[MP_SIZE] = { x, c };
-	mp_mul(state, r, mod);
+	mp_montmul(state, r, mod);
 	x = state[0];
 	c = state[1];
 }
@@ -168,8 +172,8 @@ static void jumpmul(const uint64_t * const r) {
 
 void jump_ce(uint64_t c, uint32_t e) {
 	uint64_t r[MP_SIZE];
-	mp_powmod(r, base, c, mod);
-	while (e--) mp_mul(r, r, mod);   // r = (base^c)^(2^e) = base^(c * 2^e) mod m
+	mp_montpow(r, base, &c, 1, mod);
+	while (e--) mp_montmul(r, r, mod);   // r = (base^c)^(2^e) = base^(c * 2^e) mod m
 	jumpmul(r);
 }
 
@@ -192,6 +196,6 @@ void jump_ce(uint64_t c, uint32_t e) {
 
 void jump_n(const uint64_t jump[MP_SIZE - 1]) {
 	uint64_t r[MP_SIZE];
-	mp_powmod_arr(r, base, jump, MP_SIZE - 1, mod);
+	mp_montpow(r, base, jump, MP_SIZE - 1, mod);
 	jumpmul(r);
 }

@@ -71,22 +71,26 @@ uint32_t next(void) {
 }
 
 
-/* The modulus m = MWC_A1 * 2^32 - 1 fits in 64 bits, so the following jump
-   functions need only 128-bit arithmetic. They read the state as the
-   integer x + c * b, where b = 2^32: since each call to next() multiplies
-   it modulo m by A = b^-1 mod m = MWC_A1 (as MWC_A1 * b = m + 1), jumping
-   ahead by n steps multiplies it by A^n mod m. */
+/* The following jump functions use a minimal multiprecision library. They
+   read the state as the integer x + c * b, where b = 2^32: since each call
+   to next() multiplies it modulo m by A = b^-1 mod m = MWC_A1 (as
+   MWC_A1 * b = m + 1), jumping ahead by n steps multiplies it by
+   A^n mod m.
 
-static const uint64_t mod = ((uint64_t)MWC_A1 << 32) - 1;
+   Multiplications modulo m use Montgomery's method: mp_montmul() computes
+   the product divided by b^2 = 2^64 modulo m, so the multipliers are in
+   Montgomery form, that is, multiplied by 2^64 modulo m. */
 
-static uint64_t mulmod(const uint64_t a, const uint64_t b) {
-	return (__uint128_t)a * b % mod;
-}
+#define MP_SIZE 2
+#include "mp.c"
 
-static void jumpmul(const uint64_t r) {
-	const uint64_t s = mulmod((uint64_t)c << 32 | x, r);
-	x = s;
-	c = s >> 32;
+static uint64_t mod[MP_SIZE] = { ((uint64_t)MWC_A1 << 32) - 1 };
+
+static void jumpmul(const uint64_t * const r) {
+	uint64_t state[MP_SIZE] = { (uint64_t)c << 32 | x };
+	mp_montmul(state, r, mod);
+	x = (uint32_t)state[0];
+	c = (uint32_t)(state[0] >> 32);
 }
 
 
@@ -95,7 +99,8 @@ static void jumpmul(const uint64_t r) {
    non-overlapping subsequences for parallel computations. */
 
 void jump(void) {
-	jumpmul(0x1012f7168d155184);
+	static uint64_t jump[MP_SIZE] = { 0x5713949bf749c818 };   // 0x1012f7168d155184 in Montgomery form
+	jumpmul(jump);
 }
 
 
@@ -105,18 +110,15 @@ void jump(void) {
    subsequences for parallel distributed computations. */
 
 void long_jump(void) {
-	jumpmul(0x7b046c7221442678);
+	static uint64_t long_jump[MP_SIZE] = { 0xcb57af1d5bd644d4 };   // 0x7b046c7221442678 in Montgomery form
+	jumpmul(long_jump);
 }
 
 
 /* The following arbitrary-jump functions compute A^n mod m by modular
    exponentiation. */
 
-static uint64_t powmod(uint64_t n) {
-	uint64_t r = 1, a = MWC_A1;
-	for (; n != 0; n >>= 1, a = mulmod(a, a)) if (n & 1) r = mulmod(r, a);
-	return r;
-}
+static uint64_t base[MP_SIZE] = { (uint64_t)1 << 32 };   // A in Montgomery form: A * b^2 mod m = b
 
 /* This is the arbitrary-jump function for the generator expressed as c * 2^e.
    It is equivalent to c * 2^e calls to next(); for example, jump_ce(1, 32) is
@@ -125,8 +127,9 @@ static uint64_t powmod(uint64_t n) {
    counts (jump_ce(k, 0)) and multiples of power-of-two jumps. */
 
 void jump_ce(uint64_t c, uint32_t e) {
-	uint64_t r = powmod(c);
-	while (e--) r = mulmod(r, r);   // r = (A^c)^(2^e) = A^(c * 2^e) mod m
+	uint64_t r[MP_SIZE];
+	mp_montpow(r, base, &c, 1, mod);
+	while (e--) mp_montmul(r, r, mod);   // r = (base^c)^(2^e) = base^(c * 2^e) mod m
 	jumpmul(r);
 }
 
@@ -136,5 +139,7 @@ void jump_ce(uint64_t c, uint32_t e) {
    (approximately 2^63). */
 
 void jump_n(const uint64_t n) {
-	jumpmul(powmod(n));
+	uint64_t r[MP_SIZE];
+	mp_montpow(r, base, &n, 1, mod);
+	jumpmul(r);
 }
